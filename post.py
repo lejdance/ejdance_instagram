@@ -348,20 +348,6 @@ def token_shape():
         print("  ✅ 모양은 정상이에요.")
 
 
-def token_days_left():
-    """열쇠가 며칠 남았는지 알려 줘요. (페이스북 방식 열쇠만 확인 가능, 모르면 None)"""
-    if not FB_TOKEN:
-        return None
-    try:
-        d = call("GET", "debug_token", input_token=TOKEN).get("data", {})
-    except ApiError:
-        return None
-    exp = d.get("expires_at") or 0
-    if not exp:            # 0 이면 만료 없음
-        return None
-    return (datetime.fromtimestamp(exp, KST) - datetime.now(KST)).days
-
-
 def cmd_whoami():
     token_shape()
     if FB_TOKEN:
@@ -373,11 +359,6 @@ def cmd_whoami():
             return 1
         for a in accounts:
             print(f"  인스타 계정: @{a['username']}  (계정 번호: {a['id']}, 연결된 페이지: {a['page']})")
-        days = token_days_left()
-        if days is not None:
-            print(f"  ⏳ 열쇠 남은 기간: 약 {days}일")
-            if days < 30:
-                print("  ⚠️ 열쇠가 곧 끝나요. 설명서 9단계대로 새 열쇠로 바꿔 주세요.")
         return 0
     me = call("GET", "me", fields="user_id,username,account_type")
     print("✅ 토큰이 잘 연결됐어요!")
@@ -449,12 +430,6 @@ def cmd_run():
         save_posted(posted)   # 하나 올릴 때마다 바로 기록
         done += 1
         print(f"  ✅ 번호 {p.num}: 올렸어요! {link}")
-
-    days = token_days_left() if not DRY_RUN else None
-    if days is not None and days <= 7:
-        print(f"⚠️ 열쇠가 약 {days}일 뒤에 끝나요! 설명서 9단계대로 새 열쇠로 바꿔 주세요.")
-        if now.hour == 9:      # 하루에 한 번(아침 9시 실행)만 빨간 X 로 이메일 알림
-            return 1
 
     return 1 if failures else 0
 
