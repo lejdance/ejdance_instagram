@@ -36,8 +36,10 @@ POSTED_JSON = ROOT / "posted.json"                   # 올린 기록
 PHOTOS_DIR = ROOT / "photos"                         # 사진 폴더
 
 API_VERSION = os.environ.get("IG_API_VERSION", "v26.0")
-API = f"https://graph.instagram.com/{API_VERSION}"
 TOKEN = os.environ.get("IG_TOKEN", "").strip()       # 비밀 열쇠 (코드에 직접 쓰지 않아요)
+# 열쇠 종류 자동 구분: IG… = 인스타 로그인 방식 / EAA… = 페이스북(통합) 로그인 방식
+FB_TOKEN = TOKEN.startswith("EAA")
+API = f"https://graph.facebook.com/{API_VERSION}" if FB_TOKEN else f"https://graph.instagram.com/{API_VERSION}"
 DRY_RUN = os.environ.get("DRY_RUN", "0") == "1"
 MAX_LATE = timedelta(hours=int(os.environ.get("MAX_LATE_HOURS", "24")))  # 이보다 늦으면 안 올려요
 MAX_PER_RUN = int(os.environ.get("MAX_PER_RUN", "5"))                    # 한 번에 최대 몇 개
@@ -213,10 +215,32 @@ def ig_id():
     if _ig_id:
         return _ig_id
     _ig_id = os.environ.get("IG_USER_ID", "").strip()
-    if not _ig_id:
+    if _ig_id:
+        return _ig_id
+    if FB_TOKEN:
+        accounts = fb_ig_accounts()
+        if not accounts:
+            raise ApiError("이 열쇠로 연결된 인스타 계정을 찾지 못했어요. 토큰을 만들 때 학원 인스타(와 연결된 페이스북 페이지)를 골랐는지, "
+                           "instagram_basic·instagram_content_publish·pages_show_list 권한을 넣었는지 확인해 주세요.")
+        if len(accounts) > 1:
+            names = ", ".join(f"@{a['username']}({a['id']})" for a in accounts)
+            raise ApiError(f"인스타 계정이 여러 개 연결돼 있어요: {names}. 올릴 계정 번호를 Secrets 의 IG_USER_ID 에 넣어 주세요.")
+        _ig_id = accounts[0]["id"]
+    else:
         me = call("GET", "me", fields="user_id,username")
         _ig_id = str(me.get("user_id") or me.get("id"))
     return _ig_id
+
+
+def fb_ig_accounts():
+    """페이스북 방식 열쇠로 연결된 인스타 비즈니스 계정 목록을 찾아요."""
+    found = []
+    data = call("GET", "me/accounts", fields="name,instagram_business_account{id,username}", limit="100")
+    for page in data.get("data", []):
+        ig = page.get("instagram_business_account")
+        if ig and ig.get("id") not in [a["id"] for a in found]:
+            found.append({"id": ig["id"], "username": ig.get("username", "?"), "page": page.get("name", "")})
+    return found
 
 
 def wait_ready(container_id):
@@ -284,6 +308,16 @@ def cmd_check():
 
 
 def cmd_whoami():
+    if FB_TOKEN:
+        me = call("GET", "me", fields="name")
+        print(f"✅ 토큰이 잘 연결됐어요! (페이스북 방식, 로그인한 사람: {me.get('name')})")
+        accounts = fb_ig_accounts()
+        if not accounts:
+            print("  ⚠️ 그런데 연결된 인스타 계정이 안 보여요. 토큰을 만들 때 학원 인스타/페이지를 골랐는지, 권한을 다 넣었는지 확인해 주세요.")
+            return 1
+        for a in accounts:
+            print(f"  인스타 계정: @{a['username']}  (계정 번호: {a['id']}, 연결된 페이지: {a['page']})")
+        return 0
     me = call("GET", "me", fields="user_id,username,account_type")
     print("✅ 토큰이 잘 연결됐어요!")
     print(f"  계정 이름: @{me.get('username')}")
@@ -293,6 +327,20 @@ def cmd_whoami():
 
 
 def cmd_refresh():
+    if FB_TOKEN:
+        app_id = os.environ.get("META_APP_ID", "").strip()
+        secret = os.environ.get("META_APP_SECRET", "").strip()
+        if not (app_id and secret):
+            raise ApiError("페이스북 방식 열쇠를 연장하려면 Secrets 에 META_APP_ID 와 META_APP_SECRET 이 필요해요.")
+        r = requests.get(f"https://graph.facebook.com/{API_VERSION}/oauth/access_token", params={
+            "grant_type": "fb_exchange_token", "client_id": app_id,
+            "client_secret": secret, "fb_exchange_token": TOKEN}, timeout=60).json()
+        if "access_token" not in r:
+            raise ApiError(f"연장 실패: {r.get('error', {}).get('message', r)}")
+        (ROOT / "new_token.txt").write_text(r["access_token"], encoding="utf-8")
+        days = int(r.get("expires_in", 0)) // 86400
+        print(f"✅ 토큰을 연장했어요." + (f" 앞으로 약 {days}일 동안 쓸 수 있어요." if days else ""))
+        return 0
     r = call("GET", "https://graph.instagram.com/refresh_access_token", grant_type="ig_refresh_token")
     days = int(r.get("expires_in", 0)) // 86400
     (ROOT / "new_token.txt").write_text(r["access_token"], encoding="utf-8")
