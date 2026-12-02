@@ -1,0 +1,59 @@
+name: 인스타그램 자동 업로드
+
+on:
+  schedule:
+    - cron: "7 * * * *"        # 매시 7분마다 실행 (예약 시간이 된 게시물만 올려요)
+  workflow_dispatch:             # Actions 탭에서 버튼으로 직접 실행
+    inputs:
+      mode:
+        description: "실행 방식"
+        type: choice
+        default: "연습(실제로 안 올림)"
+        options:
+          - "연습(실제로 안 올림)"
+          - "계정 확인"
+          - "진짜 올리기"
+
+permissions:
+  contents: write                # posted.json 기록을 저장하려고 필요해요
+
+concurrency:
+  group: instagram-post          # 두 개가 동시에 돌지 않게
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install requests pillow
+
+      - name: 예약표 검사
+        run: python post.py --check
+
+      - name: 계정 확인
+        if: ${{ inputs.mode == '계정 확인' }}
+        run: python post.py --whoami
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+
+      - name: 게시물 올리기
+        if: ${{ inputs.mode != '계정 확인' }}
+        run: python post.py
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          DRY_RUN: ${{ inputs.mode == '연습(실제로 안 올림)' && '1' || '0' }}
+
+      - name: 올린 기록 저장
+        if: ${{ always() && inputs.mode != '계정 확인' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898732+github-actions[bot]@users.noreply.github.com"
+          git add posted.json
+          git diff --cached --quiet || (git commit -m "게시 기록 업데이트" && git push)
