@@ -235,11 +235,32 @@ def ig_id():
 def fb_ig_accounts():
     """페이스북 방식 열쇠로 연결된 인스타 비즈니스 계정 목록을 찾아요."""
     found = []
-    data = call("GET", "me/accounts", fields="name,instagram_business_account{id,username}", limit="100")
-    for page in data.get("data", []):
-        ig = page.get("instagram_business_account")
-        if ig and ig.get("id") not in [a["id"] for a in found]:
-            found.append({"id": ig["id"], "username": ig.get("username", "?"), "page": page.get("name", "")})
+    # 방법 1: 페이스북 페이지에 연결된 인스타 찾기 (pages_show_list 권한이 있을 때)
+    try:
+        data = call("GET", "me/accounts", fields="name,instagram_business_account{id,username}", limit="100")
+        for page in data.get("data", []):
+            ig = page.get("instagram_business_account")
+            if ig and ig.get("id") not in [a["id"] for a in found]:
+                found.append({"id": ig["id"], "username": ig.get("username", "?"), "page": page.get("name", "")})
+    except ApiError:
+        pass
+    if found:
+        return found
+    # 방법 2: 열쇠를 만들 때 허락한 인스타 계정 번호를 열쇠 정보에서 직접 읽기
+    info = call("GET", "debug_token", input_token=TOKEN).get("data", {})
+    ids = []
+    for g in info.get("granular_scopes", []):
+        if g.get("scope", "").startswith("instagram"):
+            for t in g.get("target_ids", []) or []:
+                if t not in ids:
+                    ids.append(t)
+    for t in ids:
+        try:
+            ig = call("GET", t, fields="id,username")
+        except ApiError:
+            continue
+        if ig.get("username"):
+            found.append({"id": str(ig.get("id", t)), "username": ig["username"], "page": "-"})
     return found
 
 
