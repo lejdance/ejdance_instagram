@@ -328,7 +328,28 @@ def cmd_check():
     return 0
 
 
+def token_shape():
+    """열쇠 전체는 숨기고, 모양만 알려 줘요 (문제 찾기용)."""
+    raw = os.environ.get("IG_TOKEN", "")
+    print("🔍 열쇠 모양 점검")
+    print(f"  앞 3글자: {raw.strip()[:3]!r} | 길이: {len(raw.strip())}자")
+    if raw != raw.strip():
+        print("  ℹ️ 앞이나 뒤에 띄어쓰기/빈 줄이 있었어요 (자동으로 지웠어요)")
+    inner = raw.strip()
+    if any(c.isspace() for c in inner):
+        print("  ❌ 열쇠 중간에 띄어쓰기나 줄바꿈이 있어요! 다시 복사해서 붙여 넣어 주세요.")
+    if any(not c.isascii() for c in inner):
+        print("  ❌ 열쇠 안에 한글이나 특수 문자가 섞여 있어요! 열쇠만 정확히 복사해 주세요.")
+    if inner[:3] not in ("EAA", "IGA", "IGQ"):
+        print("  ❌ 열쇠는 보통 'EAA' 나 'IGA' 로 시작해요. 다른 글자를 복사한 것 같아요.")
+    elif len(inner) < 100:
+        print("  ❌ 열쇠가 너무 짧아요. 보통 150~300자예요. 일부만 복사됐거나 다른 글자일 수 있어요.")
+    else:
+        print("  ✅ 모양은 정상이에요.")
+
+
 def cmd_whoami():
+    token_shape()
     if FB_TOKEN:
         me = call("GET", "me", fields="name")
         print(f"✅ 토큰이 잘 연결됐어요! (페이스북 방식, 로그인한 사람: {me.get('name')})")
